@@ -77,10 +77,50 @@ sys_sleep(void)
 
 
 #ifdef LAB_PGTBL
+extern pte_t * walk(pagetable_t, uint64, int);
+
 int
 sys_pgaccess(void)
 {
   // lab pgtbl: your code here.
+  uint64 start_va;
+  int num;
+  uint64 maskbit;
+  
+  uint64 maskbuffer = 0;
+
+  if(argaddr(0, &start_va) < 0){
+      printf("error: can't get virture address\n");
+      return -1;
+  }
+
+  if(argint(1, &num) < 0){
+      printf("error: can't get number of pages\n");
+      return -1;
+  }
+  
+  if(num > MAXSCAN){
+      printf("error: too many pages\n");
+      return -1;
+  }
+
+  if(argaddr(2, &maskbit) < 0){
+      printf("error: can't get buffer address\n");
+      return -1;
+  }
+
+  for(int i = 0; i < num; i++, start_va += PGSIZE){
+      pte_t *pte = walk(myproc() -> pagetable, start_va, 0);
+      if(pte == 0)
+          panic("walk failed\n");
+      if(*pte & PTE_A){
+          maskbuffer = maskbuffer | (1 << i);
+          *pte = *pte & ~PTE_A;
+      }
+  }
+  
+  copyout(myproc() -> pagetable, maskbit, (char *)&maskbuffer, sizeof(maskbuffer));
+
   return 0;
 }
 #endif

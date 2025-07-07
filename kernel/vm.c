@@ -120,6 +120,38 @@ walkaddr(pagetable_t pagetable, uint64 va)
   return pa;
 }
 
+void
+helper_vmprint(pagetable_t pagetable, int layer)
+{
+    pte_t pte;
+    uint64 pa;
+    int i = 0;
+
+    for(; i < 512; i++){
+        pte = pagetable[i];
+
+        if((pte & PTE_V) && ((pte & (PTE_R | PTE_W | PTE_X)) == 0)){
+            pa = (pte >> 10) << 12;
+            for(int l = layer; l != 0; l--)
+                printf(" ..");
+            printf(" ..%d: pte %p pa %p\n", i, pte, pa);
+            uint64 next_level = PTE2PA(pte);
+            helper_vmprint((pagetable_t)next_level, layer + 1);
+        }
+        else if(pte & PTE_V){
+            pa = (pte >> 10) << 12;
+            printf(" .. .. ..%d: pte %p pa %p\n", i, pte, pa);
+        }
+    }
+    return;
+}
+
+void
+vmprint(pagetable_t pagetable)
+{
+    helper_vmprint(pagetable, 0);
+}
+
 // add a mapping to the kernel page table.
 // only used when booting.
 // does not flush TLB or enable paging.
