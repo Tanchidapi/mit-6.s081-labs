@@ -282,6 +282,7 @@ fork(void)
   }
 
   // Copy user memory from parent to child.
+  // now memcopy only do map
   if(uvmcopy(p->pagetable, np->pagetable, p->sz) < 0){
     freeproc(np);
     release(&np->lock);

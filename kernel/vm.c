@@ -303,22 +303,19 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
   pte_t *pte;
   uint64 pa, i;
   uint flags;
-  char *mem;
 
   for(i = 0; i < sz; i += PGSIZE){
     if((pte = walk(old, i, 0)) == 0)
-      panic("uvmcopy: pte should exist");
+      panic("cannot get pte\n");
     if((*pte & PTE_V) == 0)
-      panic("uvmcopy: page not present");
+      panic("invalid pte\n");
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
-    if((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
-      kfree(mem);
-      goto err;
-    }
+    // realize lazy map but do not allocate
+    flags = flags & ~PTE_W;
+    if(mappages(new, i, PGSIZE, pa, flags) != 0)
+        goto err;
+    increase(PA2PID(pa));
   }
   return 0;
 
@@ -350,6 +347,8 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 
   while(len > 0){
     va0 = PGROUNDDOWN(dstva);
+    if(cow_helper(pagetable, dstva) < 0)
+      return -1;
     pa0 = walkaddr(pagetable, va0);
     if(pa0 == 0)
       return -1;
@@ -431,4 +430,39 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
   } else {
     return -1;
   }
+}
+
+int
+cow_helper(pagetable_t pagetable, uint64 va)
+{
+        char *mem;
+        pte_t *pte;
+        uint64 pa;
+        uint flags = PTE_R | PTE_W | PTE_X | PTE_U;
+
+        va = PGROUNDDOWN(va);
+        if(va >= MAXVA){
+            return -1;
+        }
+        // get pa of pte to move(copy) the mem
+        if((pte = walk(pagetable, va, 0)) == 0){
+            return -1;
+        }
+        if((*pte & PTE_V) == 0 || (*pte & PTE_U) == 0){
+            return -1;
+        }
+        // allocate mem
+        if((mem = kalloc()) == 0){
+            return -1;
+        }
+        pa = PTE2PA(*pte);
+        memmove(mem, (char *)pa, PGSIZE);
+        // map pagetable to new mem
+        *pte = *pte & ~PTE_V;
+        if(mappages(pagetable, va, PGSIZE, (uint64)mem, flags) !=0){
+            return -1;
+        }
+        // reduce the count of parent's page
+        kfree((void *)pa);
+        return 0;
 }

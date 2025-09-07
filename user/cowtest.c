@@ -143,12 +143,12 @@ filetest()
     }
     if(pid == 0){
       sleep(1);
-      if(read(fds[0], buf, sizeof(i)) != sizeof(i)){
+      if(read(fds[0], buf + i * 4, sizeof(i)) != sizeof(i)){
         printf("error: read failed\n");
         exit(1);
       }
       sleep(1);
-      int j = *(int*)buf;
+      int j = *(int*)(buf + i * 4);
       if(j != i){
         printf("error: read the wrong value\n");
         exit(1);
@@ -159,6 +159,7 @@ filetest()
       printf("error: write failed\n");
       exit(-1);
     }
+    wait(&pid);
   }
 
   int xstatus = 0;

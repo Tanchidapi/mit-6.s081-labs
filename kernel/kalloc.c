@@ -23,10 +23,16 @@ struct {
   struct run *freelist;
 } kmem;
 
+struct {
+    struct spinlock lock;
+    int refer_cnt[PA2PID(PHYSTOP) + 1];
+} pagerefcnt;
+
 void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
+  initlock(&pagerefcnt.lock, "pagerefcnt");
   freerange(end, (void*)PHYSTOP);
 }
 
@@ -35,6 +41,8 @@ freerange(void *pa_start, void *pa_end)
 {
   char *p;
   p = (char*)PGROUNDUP((uint64)pa_start);
+  for(int i = 0; i < sizeof(pagerefcnt.refer_cnt)/sizeof(int); i++)
+      pagerefcnt.refer_cnt[i] = 1;
   for(; p + PGSIZE <= (char*)pa_end; p += PGSIZE)
     kfree(p);
 }
@@ -50,7 +58,13 @@ kfree(void *pa)
 
   if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
-
+  
+  int t = decrease(PA2PID(pa));
+  if(t < 0){
+      panic("kfree: error page reference\n");
+  }
+  if(t > 0) return;
+  
   // Fill with junk to catch dangling refs.
   memset(pa, 1, PGSIZE);
 
@@ -72,11 +86,35 @@ kalloc(void)
 
   acquire(&kmem.lock);
   r = kmem.freelist;
-  if(r)
+  if(r){
     kmem.freelist = r->next;
+    pagerefcnt.refer_cnt[PA2PID(r)] = 1;
+  }
   release(&kmem.lock);
 
   if(r)
     memset((char*)r, 5, PGSIZE); // fill with junk
   return (void*)r;
+}
+
+int
+decrease(int pid)
+{
+    acquire(&pagerefcnt.lock);
+    if(pid < 0 || pid > PA2PID(PHYSTOP))
+        panic("decrease: pid error\n");
+    int t = --pagerefcnt.refer_cnt[pid];
+    release(&pagerefcnt.lock);
+    return t;
+}
+
+int
+increase(int pid)
+{
+    acquire(&pagerefcnt.lock);
+    if(pid < 0 || pid > PA2PID(PHYSTOP))
+        panic("increase: pid error\n");
+    int t = ++pagerefcnt.refer_cnt[pid];
+    release(&pagerefcnt.lock);
+    return t;
 }
